@@ -586,6 +586,16 @@ function obtenerUltimaNomina(){
   return ultima;
 }
 
+function finDeCicloProyectado(inicio, diaProyeccion){
+  let ny = inicio.getFullYear(), nm = inicio.getMonth() + 2;
+  if(nm > 12){ nm = 1; ny += 1; }
+  const diaSiguiente = diaCicloClamp(ny, nm, diaProyeccion);
+  const siguienteInicio = new Date(ny, nm - 1, diaSiguiente);
+  const fin = sumarDias(siguienteInicio, -1);
+  fin.setHours(23,59,59,999);
+  return fin;
+}
+
 function obtenerCicloActual(){
   const ultimaNomina = obtenerUltimaNomina();
   let inicio, diaProyeccion;
@@ -593,20 +603,23 @@ function obtenerCicloActual(){
     inicio = new Date(ultimaNomina.fecha + 'T00:00:00');
     diaProyeccion = inicio.getDate();
   } else {
-    // Sin ninguna nómina registrada todavía: se usa el día de ciclo fijado en Ajustes.
+    // Sin ninguna nómina registrada todavía: se usa el día de ciclo de respaldo.
     const cicloDia = getCicloDia();
     inicio = inicioCicloParaFecha(todayDateObj(), cicloDia);
     diaProyeccion = cicloDia;
   }
-  // El fin es una PROYECCIÓN (no sabemos el día exacto del próximo cobro hasta que llegue):
-  // se estima repitiendo el mismo día del mes que el inicio actual. En cuanto confirmes
-  // la siguiente nómina, el ciclo se reancla a su fecha real, sea cual sea ese día.
-  let ny = inicio.getFullYear(), nm = inicio.getMonth() + 2;
-  if(nm > 12){ nm = 1; ny += 1; }
-  const diaSiguiente = diaCicloClamp(ny, nm, diaProyeccion);
-  const siguienteInicio = new Date(ny, nm - 1, diaSiguiente);
-  const fin = sumarDias(siguienteInicio, -1);
-  fin.setHours(23,59,59,999);
+  // El fin es una PROYECCIÓN de ~1 mes (no sabemos el día exacto del próximo cobro hasta
+  // que llegue). Si llevas más de un ciclo sin confirmar una nómina nueva, esa proyección
+  // puede haber quedado ya en el pasado: en ese caso se va deslizando ciclo a ciclo (mismo
+  // día del mes) hasta encajar con hoy, para no quedarnos con un ciclo caducado o alargado.
+  const hoy = todayDateObj();
+  let fin = finDeCicloProyectado(inicio, diaProyeccion);
+  let guard = 0;
+  while(fin < hoy && guard < 1200){
+    inicio = sumarDias(fin, 1);
+    fin = finDeCicloProyectado(inicio, diaProyeccion);
+    guard++;
+  }
   return {inicio, fin};
 }
 

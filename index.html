@@ -97,6 +97,9 @@ h1.page-title{font-size:1.5rem;margin:4px 0 16px;font-weight:800;}
 .barra-semanal-fill{height:100%;width:0%;border-radius:999px;background:#ffffff;transition:width .3s ease;}
 .barra-semanal-fill.over{background:#ffd43b;}
 .barra-semanal-texto{font-size:.72rem;opacity:.85;margin-top:6px;}
+.indicador-semanas{display:flex;gap:6px;margin-top:10px;}
+.punto-semana{flex:1;height:4px;border-radius:999px;background:rgba(255,255,255,.22);transition:background .25s ease;}
+.punto-semana.activa{background:#ffffff;}
 
 .btn-transferir{
   width:100%;display:flex;align-items:center;justify-content:center;gap:8px;
@@ -280,6 +283,12 @@ h1.page-title{font-size:1.5rem;margin:4px 0 16px;font-weight:800;}
       <div class="barra-semanal">
         <div class="barra-semanal-track"><div class="barra-semanal-fill" id="barra-semanal-fill"></div></div>
         <div class="barra-semanal-texto" id="barra-semanal-texto"></div>
+        <div class="indicador-semanas" id="indicador-semanas">
+          <div class="punto-semana"></div>
+          <div class="punto-semana"></div>
+          <div class="punto-semana"></div>
+          <div class="punto-semana"></div>
+        </div>
       </div>
       <div id="home-corriente-pendiente"></div>
     </div>
@@ -579,9 +588,19 @@ function obtenerUltimaNomina(){
     if(m.categoria !== 'nomina') return;
     if(m.importe <= 0) return;
     if(m.fecha > hoyISO) return;
-    if(!ultima || m.fecha > ultima.fecha) ultima = m;
+    if(!ultima || m.fecha > ultima.fecha || (m.fecha === ultima.fecha && m.createdAt > ultima.createdAt)) ultima = m;
   });
   return ultima;
+}
+
+function perteneceAlCicloDeNomina(m, ultimaNomina){
+  // Si el movimiento es del mismo día que la última nómina, solo pertenece al ciclo
+  // nuevo si se registró DESPUÉS de meter esa nómina (usa la hora exacta guardada en
+  // createdAt). Así, los gastos de ese mismo día hechos antes de cobrar se quedan en
+  // el ciclo anterior en vez de restarse ya del nuevo.
+  if(!ultimaNomina) return true;
+  if(m.fecha !== ultimaNomina.fecha) return true;
+  return m.createdAt >= ultimaNomina.createdAt;
 }
 
 function finDeCicloProyectado(inicio, diaProyeccion){
@@ -658,6 +677,7 @@ function obtenerPresupuestoSemanal(){
   const pendCorr = gastosFijosPendientesCiclo('corriente');
   const disponible = state.accounts.corriente.saldo - pendCorr.total;
   const presupuesto = disponible / 4;
+  const ultimaNomina = obtenerUltimaNomina();
 
   // Los gastos puntuales normales rellenan la barra de esta semana. Los fijos ya estaban
   // restados del disponible desde el inicio del ciclo, y los de categoría "gasolina" (como
@@ -669,10 +689,11 @@ function obtenerPresupuestoSemanal(){
     if(m.importe >= 0) return;
     if(m.categoria === 'gasolina') return;
     if(m.fecha < inicioSemanaISO || m.fecha > hoyISO) return;
+    if(!perteneceAlCicloDeNomina(m, ultimaNomina)) return;
     gastado += Math.abs(m.importe);
   });
 
-  return { presupuesto, gastado, restante: presupuesto - gastado, finSemana };
+  return { presupuesto, gastado, restante: presupuesto - gastado, finSemana, semanaIndex: idx };
 }
 
 /* ============================================================
@@ -820,7 +841,7 @@ function renderNav(){
 }
 
 function renderBarraSemanal(){
-  const {presupuesto, gastado, restante, finSemana} = obtenerPresupuestoSemanal();
+  const {presupuesto, gastado, restante, finSemana, semanaIndex} = obtenerPresupuestoSemanal();
   const pct = presupuesto > 0 ? Math.min(100, Math.max(0, (gastado / presupuesto) * 100)) : 100;
   const fill = document.getElementById('barra-semanal-fill');
   fill.style.width = pct + '%';
@@ -831,6 +852,10 @@ function renderBarraSemanal(){
     ? `Puedes gastar ${formatCurrency(restante)} más hasta el ${fechaTxt}`
     : `Te has pasado ${formatCurrency(Math.abs(restante))} del margen hasta el ${fechaTxt}`;
   document.getElementById('barra-semanal-texto').textContent = texto;
+
+  document.querySelectorAll('#indicador-semanas .punto-semana').forEach((el, i) => {
+    el.classList.toggle('activa', i === semanaIndex);
+  });
 }
 
 function contarFijosVencidos(cuenta){
@@ -900,11 +925,13 @@ function renderInicio(){
 function getCycleStats(){
   const {inicio, fin} = obtenerCicloActual();
   const inicioISO = formatDateISO(inicio), finISO = formatDateISO(fin);
+  const ultimaNomina = obtenerUltimaNomina();
   let ingresos = 0, gastos = 0;
   const porCategoria = {};
   state.movimientos.forEach(m => {
     if(m.tipo === 'transferencia') return;
     if(m.fecha < inicioISO || m.fecha > finISO) return;
+    if(!perteneceAlCicloDeNomina(m, ultimaNomina)) return;
     if(m.importe > 0){
       ingresos += m.importe;
     } else {

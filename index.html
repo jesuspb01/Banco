@@ -119,6 +119,11 @@ h1.page-title{font-size:1.5rem;margin:4px 0 16px;font-weight:800;}
 .resumen-box.fijos .valor{color:#d98c0e;}
 
 .chart-card{background:var(--card-bg);border-radius:16px;padding:16px;box-shadow:var(--shadow);margin-bottom:10px;}
+.info-card{background:var(--card-bg);border-radius:16px;padding:16px;box-shadow:var(--shadow);margin-bottom:12px;}
+.info-card .info-titulo{font-weight:700;font-size:.92rem;margin-bottom:6px;display:flex;align-items:center;gap:6px;}
+.info-card .info-texto{font-size:.84rem;color:var(--text-secondary);line-height:1.55;}
+.info-card .info-texto strong{color:var(--text);}
+.btn-volver-meses{background:none;border:none;color:var(--primary);font-weight:700;font-size:.9rem;padding:4px 0 14px;}
 .chart-row{display:flex;align-items:center;gap:10px;margin-bottom:12px;}
 .chart-row:last-child{margin-bottom:0;}
 .chart-row .ico{font-size:1.1rem;width:24px;text-align:center;}
@@ -321,6 +326,8 @@ h1.page-title{font-size:1.5rem;margin:4px 0 16px;font-weight:800;}
     </div>
 
     <div class="chart-card" id="chart-categorias"></div>
+
+    <button class="btn-transferir" onclick="abrirMesesAnteriores()">📅 Meses anteriores</button>
   </div>
 
   <!-- ===================== CUENTA ===================== -->
@@ -346,11 +353,43 @@ h1.page-title{font-size:1.5rem;margin:4px 0 16px;font-weight:800;}
     <div id="contenido-fijos" class="hidden"></div>
   </div>
 
-  <!-- ===================== AJUSTES ===================== -->
+  <!-- ===================== INSTRUCCIONES ===================== -->
   <div class="screen" id="screen-ajustes">
-    <h1 class="page-title">⚙️ Ajustes</h1>
+    <h1 class="page-title">📖 Instrucciones</h1>
 
     <div id="avisoArchivoLocal" class="hidden"></div>
+
+    <div class="info-card">
+      <div class="info-titulo">🔄 Cómo funciona el ciclo</div>
+      <div class="info-texto">Tu ciclo no es el mes del calendario: empieza el día exacto en que confirmas tu nómina (un ingreso con categoría "Nómina") y se calcula hasta ese mismo día del mes siguiente. Cada vez que confirmes una nómina nueva, el ciclo se reinicia desde esa fecha real, aunque el día cambie de un mes a otro.</div>
+    </div>
+
+    <div class="info-card">
+      <div class="info-titulo">💳 Disponible vs. Saldo real</div>
+      <div class="info-texto"><strong>Saldo real</strong> es el dinero que de verdad hay en la cuenta — siempre debe coincidir con tu banco. <strong>Disponible</strong> es el Saldo real menos los gastos fijos que todavía no se han cobrado este ciclo: se restan "de mentira" desde el primer día para que sepas cuánto puedes gastar de verdad, pero el Saldo real no se mueve hasta que confirmes que el banco ya te lo ha cobrado.</div>
+    </div>
+
+    <div class="info-card">
+      <div class="info-titulo">⚠️ Gastos e ingresos fijos: confirmación manual</div>
+      <div class="info-texto">Un fijo nunca se resta o se suma solo por la fecha. Cuando llega (o pasa) su día, aparece en "Mis fijos" marcado como vencido con un botón "Confirmar ahora". Solo al pulsarlo se actualiza el Saldo real — así evitas descuadres si el banco cobra un día distinto al programado.</div>
+    </div>
+
+    <div class="info-card">
+      <div class="info-titulo">📊 La barra "Puedes gastar..."</div>
+      <div class="info-texto">El ciclo se reparte en 4 partes iguales (no tienen por qué ser 7 días exactos). El presupuesto de cada parte es Disponible ÷ 4, recalculado en el momento. <strong>Sí cuenta</strong> como gasto de esta parte: cualquier gasto puntual normal de Corriente. <strong>No cuenta aquí</strong> (pero ya ha reducido el Disponible, repartiéndose entre las 4 partes): los gastos fijos ya confirmados, las transferencias a Ahorro y los gastos de categoría "⛽ Gasolina".</div>
+    </div>
+
+    <div class="info-card">
+      <div class="info-titulo">🕐 Si la nómina y un gasto caen el mismo día</div>
+      <div class="info-texto">Si registras un gasto el mismo día que tu nómina, solo cuenta para el ciclo nuevo si lo metiste DESPUÉS de confirmar la nómina (se compara la hora exacta en la que guardaste cada cosa). Lo que metiste antes se queda contabilizado en el ciclo anterior.</div>
+    </div>
+
+    <div class="info-card">
+      <div class="info-titulo">🔁 Transferencias y ⚖️ Regulación</div>
+      <div class="info-texto">Transferir dinero entre Corriente y Ahorro no cuenta como gasto ni ingreso en los resúmenes, pero sí reduce el Disponible de la cuenta de origen. La categoría "Regulación" sirve para cuadrar a mano cualquier diferencia que encuentres entre tu banco y la app, cuando no sepas qué movimiento te falta por meter.</div>
+    </div>
+
+    <div class="sub-title">Copia de seguridad</div>
 
     <button class="settings-btn" onclick="exportarBackup()">💾 Exportar copia de seguridad <span class="chev">›</span></button>
     <div class="settings-note">Descarga un archivo con todos tus datos. Guárdalo en un sitio seguro.</div>
@@ -368,7 +407,7 @@ h1.page-title{font-size:1.5rem;margin:4px 0 16px;font-weight:800;}
     <button class="nav-item" id="nav-inicio" onclick="goTo('inicio')"><span class="icon">🏠</span>Inicio</button>
     <button class="nav-item" id="nav-corriente" onclick="goTo('cuenta','corriente')"><span class="icon">💳</span>Corriente</button>
     <button class="nav-item" id="nav-ahorro" onclick="goTo('cuenta','ahorro')"><span class="icon">🏦</span>Ahorro</button>
-    <button class="nav-item" id="nav-ajustes" onclick="goTo('ajustes')"><span class="icon">⚙️</span>Ajustes</button>
+    <button class="nav-item" id="nav-ajustes" onclick="goTo('ajustes')"><span class="icon">📖</span>Instrucciones</button>
   </div>
 
 </div>
@@ -443,6 +482,15 @@ h1.page-title{font-size:1.5rem;margin:4px 0 16px;font-weight:800;}
 
     <button type="submit" class="btn-grande">Transferir</button>
   </form>
+</div>
+
+<!-- ===================== SHEET: MESES ANTERIORES ===================== -->
+<div class="overlay" id="overlayMesesAnteriores" onclick="cerrarSiFondo(event,'overlayMesesAnteriores')">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <h2 id="mesesTitulo">📅 Meses anteriores</h2>
+    <div id="mesesContenido"></div>
+  </div>
 </div>
 
 <!-- ===================== ONBOARDING ===================== -->
@@ -940,6 +988,117 @@ function getCycleStats(){
     }
   });
   return {ingresos, gastos, porCategoria};
+}
+
+/* ============================================================
+   MESES (CICLOS) ANTERIORES
+   ============================================================ */
+function obtenerCiclosHistoricos(){
+  // Cada nómina confirmada marca el inicio de un ciclo. El ciclo de la última nómina
+  // es el actual (ya se ve en Inicio); aquí solo se listan los que ya se cerraron,
+  // del más reciente al más antiguo.
+  const nominas = state.movimientos
+    .filter(m => m.cuenta === 'corriente' && m.categoria === 'nomina' && m.importe > 0)
+    .slice()
+    .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.createdAt - b.createdAt);
+
+  const ciclos = [];
+  for(let i = 0; i < nominas.length - 1; i++){
+    const inicio = nominas[i].fecha;
+    const finDate = sumarDias(new Date(nominas[i + 1].fecha + 'T00:00:00'), -1);
+    ciclos.push({ inicio, fin: formatDateISO(finDate) });
+  }
+  return ciclos.reverse();
+}
+
+function getStatsParaRango(inicioISO, finISO){
+  let ingresos = 0, gastos = 0;
+  const porCategoria = {};
+  state.movimientos.forEach(m => {
+    if(m.tipo === 'transferencia') return;
+    if(m.fecha < inicioISO || m.fecha > finISO) return;
+    if(m.importe > 0){
+      ingresos += m.importe;
+    } else {
+      gastos += -m.importe;
+      porCategoria[m.categoria] = (porCategoria[m.categoria] || 0) + (-m.importe);
+    }
+  });
+  return { ingresos, gastos, porCategoria };
+}
+
+function totalGastosFijosParaRango(inicioISO, finISO){
+  let total = 0;
+  state.movimientos.forEach(m => {
+    if(m.tipo !== 'fijo') return;
+    if(m.importe >= 0) return;
+    if(m.fecha < inicioISO || m.fecha > finISO) return;
+    total += Math.abs(m.importe);
+  });
+  return total;
+}
+
+let cicloHistoricoSeleccionado = null;
+
+function abrirMesesAnteriores(){
+  cicloHistoricoSeleccionado = null;
+  renderMesesAnteriores();
+  abrirOverlay('overlayMesesAnteriores');
+}
+
+function verCicloHistorico(idx){
+  cicloHistoricoSeleccionado = obtenerCiclosHistoricos()[idx];
+  renderMesesAnteriores();
+}
+
+function volverListaMeses(){
+  cicloHistoricoSeleccionado = null;
+  renderMesesAnteriores();
+}
+
+function renderMesesAnteriores(){
+  const el = document.getElementById('mesesContenido');
+  const titulo = document.getElementById('mesesTitulo');
+
+  if(!cicloHistoricoSeleccionado){
+    titulo.textContent = '📅 Meses anteriores';
+    const ciclos = obtenerCiclosHistoricos();
+    if(ciclos.length === 0){
+      el.innerHTML = '<div class="empty-msg">Todavía no hay ningún ciclo cerrado. En cuanto confirmes tu próxima nómina, el ciclo actual pasará a aparecer aquí.</div>';
+      return;
+    }
+    el.innerHTML = ciclos.map((c, idx) => `
+      <button type="button" class="settings-btn" onclick="verCicloHistorico(${idx})">📅 ${formatFecha(c.inicio)} — ${formatFecha(c.fin)} <span class="chev">›</span></button>
+    `).join('');
+    return;
+  }
+
+  const c = cicloHistoricoSeleccionado;
+  titulo.textContent = `${formatFecha(c.inicio)} — ${formatFecha(c.fin)}`;
+  const stats = getStatsParaRango(c.inicio, c.fin);
+  const fijos = totalGastosFijosParaRango(c.inicio, c.fin);
+  const entries = Object.entries(stats.porCategoria).sort((a, b) => b[1] - a[1]);
+  const max = entries.length > 0 ? entries[0][1] : 1;
+
+  el.innerHTML = `
+    <button type="button" class="btn-volver-meses" onclick="volverListaMeses()">‹ Volver</button>
+    <div class="resumen-grid">
+      <div class="resumen-box ingresos"><div class="label">Ingresado</div><div class="valor">${formatCurrency(stats.ingresos)}</div></div>
+      <div class="resumen-box gastos"><div class="label">Gastado</div><div class="valor">${formatCurrency(stats.gastos)}</div></div>
+      <div class="resumen-box fijos full"><div class="label">Gastos fijos</div><div class="valor">${formatCurrency(fijos)}</div></div>
+    </div>
+    <div class="chart-card">
+      ${entries.length === 0 ? '<div class="empty-msg">No hubo gastos en este periodo</div>' : entries.map(([cat, monto]) => `
+        <div class="chart-row">
+          <div class="ico">${iconoCategoria(cat)}</div>
+          <div class="info">
+            <div class="cat-top"><span>${nombreCategoria(cat)}</span><span>${formatCurrency(monto)}</span></div>
+            <div class="bar-bg"><div class="bar-fill" style="width:${Math.max(4, monto / max * 100)}%"></div></div>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+  `;
 }
 
 function renderCuenta(){

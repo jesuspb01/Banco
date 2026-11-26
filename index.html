@@ -200,11 +200,6 @@ h1.page-title{font-size:1.5rem;margin:4px 0 16px;font-weight:800;}
 }
 .aviso-banner strong{color:var(--red);}
 
-.settings-card{background:var(--card-bg);border:1px solid var(--border);border-radius:16px;padding:16px;margin-bottom:16px;box-shadow:var(--shadow);}
-.settings-card .titulo{font-weight:700;font-size:.95rem;margin-bottom:10px;display:flex;align-items:center;gap:8px;}
-.settings-card .fila{display:flex;gap:10px;}
-.settings-card .fila input{flex:1;min-width:0;padding:13px;border:1.5px solid var(--border);border-radius:12px;background:var(--bg);color:var(--text);font-size:1rem;}
-.settings-card .fila button{padding:0 18px;border:none;border-radius:12px;background:var(--primary);color:#fff;font-weight:700;font-size:.9rem;}
 
 /* ---- Bottom nav ---- */
 .bottom-nav{
@@ -349,15 +344,6 @@ h1.page-title{font-size:1.5rem;margin:4px 0 16px;font-weight:800;}
     <h1 class="page-title">⚙️ Ajustes</h1>
 
     <div id="avisoArchivoLocal" class="hidden"></div>
-
-    <div class="settings-card">
-      <div class="titulo">📅 Día de inicio de ciclo</div>
-      <div class="fila">
-        <input type="number" id="inputCicloDia" min="1" max="31" value="1">
-        <button type="button" onclick="guardarCicloDia()">Guardar</button>
-      </div>
-      <div class="settings-note" id="cicloDiaInfo" style="margin:10px 0 0;"></div>
-    </div>
 
     <button class="settings-btn" onclick="exportarBackup()">💾 Exportar copia de seguridad <span class="chev">›</span></button>
     <div class="settings-note">Descarga un archivo con todos tus datos. Guárdalo en un sitio seguro.</div>
@@ -584,12 +570,40 @@ function sumarDias(fecha, dias){
   return new Date(fecha.getFullYear(), fecha.getMonth(), fecha.getDate() + dias);
 }
 
+function obtenerUltimaNomina(){
+  // Busca el ingreso de categoría "nomina" más reciente (fecha <= hoy) en Corriente.
+  // Esa fecha real ancla el inicio del ciclo, así cada nómina lo reinicia aunque
+  // el día de cobro varíe de un mes a otro.
+  const hoyISO = todayISO();
+  let ultima = null;
+  state.movimientos.forEach(m => {
+    if(m.cuenta !== 'corriente') return;
+    if(m.categoria !== 'nomina') return;
+    if(m.importe <= 0) return;
+    if(m.fecha > hoyISO) return;
+    if(!ultima || m.fecha > ultima.fecha) ultima = m;
+  });
+  return ultima;
+}
+
 function obtenerCicloActual(){
-  const cicloDia = getCicloDia();
-  const inicio = inicioCicloParaFecha(todayDateObj(), cicloDia);
+  const ultimaNomina = obtenerUltimaNomina();
+  let inicio, diaProyeccion;
+  if(ultimaNomina){
+    inicio = new Date(ultimaNomina.fecha + 'T00:00:00');
+    diaProyeccion = inicio.getDate();
+  } else {
+    // Sin ninguna nómina registrada todavía: se usa el día de ciclo fijado en Ajustes.
+    const cicloDia = getCicloDia();
+    inicio = inicioCicloParaFecha(todayDateObj(), cicloDia);
+    diaProyeccion = cicloDia;
+  }
+  // El fin es una PROYECCIÓN (no sabemos el día exacto del próximo cobro hasta que llegue):
+  // se estima repitiendo el mismo día del mes que el inicio actual. En cuanto confirmes
+  // la siguiente nómina, el ciclo se reancla a su fecha real, sea cual sea ese día.
   let ny = inicio.getFullYear(), nm = inicio.getMonth() + 2;
   if(nm > 12){ nm = 1; ny += 1; }
-  const diaSiguiente = diaCicloClamp(ny, nm, cicloDia);
+  const diaSiguiente = diaCicloClamp(ny, nm, diaProyeccion);
   const siguienteInicio = new Date(ny, nm - 1, diaSiguiente);
   const fin = sumarDias(siguienteInicio, -1);
   fin.setHours(23,59,59,999);
@@ -678,34 +692,45 @@ function confirmarFijo(id){
   const f = state.fijos.find(x => x.id === id);
   if(!f) return false;
   const hoy = todayDateObj();
+
+  // Primero se recopilan todos los periodos pendientes (por si llevabas varios meses sin confirmar).
+  const pendientes = [];
   let siguienteYm = addMonth(f.lastAppliedMonth);
   let guard = 0;
-  let aplicados = 0;
   while(guard < 1200){
     const fechaProgramada = scheduledDate(siguienteYm, f.dia);
     if(fechaProgramada <= hoy){
-      state.accounts[f.cuenta].saldo += f.importe;
-      state.movimientos.push({
-        id: uid(),
-        cuenta: f.cuenta,
-        importe: f.importe,
-        concepto: f.concepto,
-        categoria: f.categoria,
-        fecha: formatDateISO(fechaProgramada),
-        tipo: 'fijo',
-        fijoId: f.id,
-        createdAt: Date.now()
-      });
-      f.lastAppliedMonth = siguienteYm;
+      pendientes.push({ym: siguienteYm, fecha: fechaProgramada});
       siguienteYm = addMonth(siguienteYm);
-      aplicados++;
       guard++;
     } else {
       break;
     }
   }
-  if(aplicados > 0) guardarEstado();
-  return aplicados > 0;
+
+  pendientes.forEach((p, i) => {
+    // El más reciente se registra con la fecha real de HOY (cuando confirmas), no con el
+    // día programado: así, si el banco paga un día antes/después, el ciclo se ancla bien.
+    // Los periodos atrasados que arrastrabas de antes mantienen su fecha programada.
+    const esElUltimo = i === pendientes.length - 1;
+    const fechaAplicada = esElUltimo ? hoy : p.fecha;
+    state.accounts[f.cuenta].saldo += f.importe;
+    state.movimientos.push({
+      id: uid(),
+      cuenta: f.cuenta,
+      importe: f.importe,
+      concepto: f.concepto,
+      categoria: f.categoria,
+      fecha: formatDateISO(fechaAplicada),
+      tipo: 'fijo',
+      fijoId: f.id,
+      createdAt: Date.now() + i
+    });
+    f.lastAppliedMonth = p.ym;
+  });
+
+  if(pendientes.length > 0) guardarEstado();
+  return pendientes.length > 0;
 }
 
 function confirmarFijoDesdeLista(id){
@@ -775,7 +800,6 @@ function render(){
   } else if(currentScreen === 'ajustes'){
     document.getElementById('screen-ajustes').classList.add('active');
     renderAvisoArchivoLocal();
-    renderInfoCiclo();
   }
   renderNav();
 }
@@ -972,23 +996,6 @@ function renderAvisoArchivoLocal(){
     el.classList.add('hidden');
     el.innerHTML = '';
   }
-}
-
-function renderInfoCiclo(){
-  document.getElementById('inputCicloDia').value = getCicloDia();
-  const {inicio, fin} = obtenerCicloActual();
-  document.getElementById('cicloDiaInfo').textContent =
-    `Ciclo actual: del ${formatFecha(formatDateISO(inicio))} al ${formatFecha(formatDateISO(fin))}. ` +
-    `Útil si tu nómina no llega siempre el mismo día (por ejemplo a veces el 29, a veces el 1): elige aquí el día en que normalmente la recibes, y tus gastos fijos pendientes se restarán todos de golpe en cuanto empiece ese nuevo ciclo.`;
-}
-
-function guardarCicloDia(){
-  const val = parseInt(document.getElementById('inputCicloDia').value, 10);
-  if(!val || val < 1 || val > 31){ alert('Introduce un día válido entre 1 y 31'); return; }
-  state.cicloDia = val;
-  guardarEstado();
-  renderInfoCiclo();
-  alert(`Listo. A partir de ahora tu ciclo empieza el día ${val} de cada mes.`);
 }
 
 function escapeHtml(str){

@@ -629,7 +629,9 @@ function proximaFechaFijo(f){ return scheduledDate(addMonth(f.lastAppliedMonth),
 function obtenerSemanasCiclo(){
   const {inicio, fin} = obtenerCicloActual();
   const duracionDias = diferenciaDias(inicio, fin) + 1;
-  const numSemanas = Math.max(1, Math.round(duracionDias / 7));
+  // Siempre se reparte en 4 cuartos iguales, dure lo que dure el ciclo hasta la próxima
+  // nómina (no se calcula a partir de los días entre 7, para que nunca salgan ni 5 ni 6).
+  const numSemanas = 4;
   const semanas = [];
   for(let i = 0; i < numSemanas; i++){
     const offsetInicio = Math.round(duracionDias * i / numSemanas);

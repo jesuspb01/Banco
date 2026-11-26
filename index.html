@@ -52,7 +52,7 @@ body{
   overscroll-behavior-y:none;
 }
 .app{
-  max-width:480px;
+  max-width:393px;
   margin:0 auto;
   min-height:100vh;
   position:relative;
@@ -203,7 +203,7 @@ h1.page-title{font-size:1.5rem;margin:4px 0 16px;font-weight:800;}
 
 /* ---- Bottom nav ---- */
 .bottom-nav{
-  position:fixed;bottom:0;left:0;right:0;max-width:480px;margin:0 auto;display:flex;
+  position:fixed;bottom:0;left:0;right:0;max-width:393px;margin:0 auto;display:flex;
   background:var(--nav-bg);backdrop-filter:blur(8px);border-top:1px solid var(--border);
   padding:8px 0 calc(8px + env(safe-area-inset-bottom));z-index:60;
 }
@@ -221,7 +221,7 @@ h1.page-title{font-size:1.5rem;margin:4px 0 16px;font-weight:800;}
 }
 .overlay.open{opacity:1;pointer-events:all;}
 .sheet{
-  width:100%;max-width:480px;background:var(--card-bg);border-radius:24px 24px 0 0;padding:20px 20px 28px;
+  width:100%;max-width:393px;background:var(--card-bg);border-radius:24px 24px 0 0;padding:20px 20px 28px;
   max-height:88vh;overflow-y:auto;transform:translateY(100%);transition:transform .3s cubic-bezier(.22,.9,.3,1);
 }
 .overlay.open .sheet{transform:translateY(0);}
@@ -272,8 +272,6 @@ h1.page-title{font-size:1.5rem;margin:4px 0 16px;font-weight:800;}
 
   <!-- ===================== INICIO ===================== -->
   <div class="screen" id="screen-inicio">
-    <h1 class="page-title">👋 Hola</h1>
-
     <div class="card-cuenta card-corriente" onclick="goTo('cuenta','corriente')">
       <div class="nombre-cuenta">💳 Cuenta Corriente</div>
       <div class="disponible-label">Disponible</div>
@@ -645,43 +643,36 @@ function obtenerSemanasCiclo(){
 }
 
 function obtenerPresupuestoSemanal(){
+  // Simple: el disponible de Corriente se reparte en 4 partes iguales, siempre en vivo
+  // (no se arrastra nada de una semana a otra: cada vez se recalcula sobre el disponible
+  // de ese momento, así que si gastas de menos, el disponible queda más alto y la
+  // siguiente parte ya sale más grande de forma natural).
   const semanas = obtenerSemanasCiclo();
   const hoy = todayDateObj();
   let idx = semanas.findIndex(s => hoy >= s.inicio && hoy <= s.fin);
   if(idx === -1) idx = semanas.length - 1;
-  const semanaActual = semanas[idx];
-  const semanasRestantes = semanas.length - idx;
-
-  const inicioSemanaISO = formatDateISO(semanaActual.inicio);
+  const finSemana = semanas[idx].fin;
+  const inicioSemanaISO = formatDateISO(semanas[idx].inicio);
   const hoyISO = todayISO();
 
-  // Solo gastos puntuales de Corriente cuentan como "gastado esta semana".
-  // Los fijos ya estaban restados desde el inicio del ciclo, y tanto las transferencias
-  // como los gastos de categoría "gasolina" se reparten aparte entre todas las semanas.
-  let gastadoEstaSemana = 0;
+  const pendCorr = gastosFijosPendientesCiclo('corriente');
+  const disponible = state.accounts.corriente.saldo - pendCorr.total;
+  const presupuesto = disponible / 4;
+
+  // Los gastos puntuales normales rellenan la barra de esta semana. Los fijos ya estaban
+  // restados del disponible desde el inicio del ciclo, y los de categoría "gasolina" (como
+  // las transferencias) no cuentan aquí: su efecto ya está dentro del disponible de arriba.
+  let gastado = 0;
   state.movimientos.forEach(m => {
     if(m.cuenta !== 'corriente') return;
     if(m.tipo !== 'puntual') return;
     if(m.importe >= 0) return;
     if(m.categoria === 'gasolina') return;
     if(m.fecha < inicioSemanaISO || m.fecha > hoyISO) return;
-    gastadoEstaSemana += Math.abs(m.importe);
+    gastado += Math.abs(m.importe);
   });
 
-  const pendCorr = gastosFijosPendientesCiclo('corriente');
-  const disponibleHoy = state.accounts.corriente.saldo - pendCorr.total;
-  // Se "devuelve" lo gastado puntual (no-gasolina) de esta semana al reparto: así una
-  // transferencia o un gasto de gasolina reduce el bote y se reparte entre las semanas
-  // que quedan, pero un gasto puntual normal solo rellena la barra de esta semana.
-  const bote = disponibleHoy + gastadoEstaSemana;
-  const presupuesto = bote / semanasRestantes;
-
-  return {
-    presupuesto,
-    gastado: gastadoEstaSemana,
-    restante: presupuesto - gastadoEstaSemana,
-    finSemana: semanaActual.fin
-  };
+  return { presupuesto, gastado, restante: presupuesto - gastado, finSemana };
 }
 
 /* ============================================================
@@ -873,13 +864,11 @@ function renderInicio(){
   document.getElementById('home-corriente-real').textContent = 'Saldo real: ' + formatCurrency(corr.saldo);
   renderBarraSemanal();
   document.getElementById('home-corriente-pendiente').innerHTML =
-    (pendCorr.count > 0 ? `<div class="pendiente-line">Pendiente este ciclo: ${formatCurrency(pendCorr.total)} en ${pendCorr.count} gasto${pendCorr.count>1?'s':''} fijo${pendCorr.count>1?'s':''}</div>` : '') +
     (vencidosCorr > 0 ? `<div class="pendiente-line vencido-aviso" onclick="event.stopPropagation(); irAFijosVencidos('corriente')">⚠️ ${vencidosCorr} fijo${vencidosCorr>1?'s':''} sin confirmar — toca para revisar</div>` : '');
 
   document.getElementById('home-ahorro-disponible').textContent = formatCurrency(ahor.saldo - pendAhor.total);
   document.getElementById('home-ahorro-real').textContent = 'Saldo real: ' + formatCurrency(ahor.saldo);
   document.getElementById('home-ahorro-pendiente').innerHTML =
-    (pendAhor.count > 0 ? `<div class="pendiente-line">Pendiente este ciclo: ${formatCurrency(pendAhor.total)} en ${pendAhor.count} gasto${pendAhor.count>1?'s':''} fijo${pendAhor.count>1?'s':''}</div>` : '') +
     (vencidosAhor > 0 ? `<div class="pendiente-line vencido-aviso" onclick="event.stopPropagation(); irAFijosVencidos('ahorro')">⚠️ ${vencidosAhor} fijo${vencidosAhor>1?'s':''} sin confirmar — toca para revisar</div>` : '');
 
   const {inicio: inicioCiclo, fin: finCiclo} = obtenerCicloActual();

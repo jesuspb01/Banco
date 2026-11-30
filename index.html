@@ -243,6 +243,9 @@ h1.page-title{font-size:1.5rem;margin:4px 0 16px;font-weight:800;}
   color:var(--text);font-size:1rem;font-family:inherit;
 }
 .form-group input:focus{outline:none;border-color:var(--primary);}
+.form-hint{font-size:.76rem;color:var(--text-secondary);line-height:1.45;margin-top:-8px;padding:0 4px;}
+.segmented.destino button.active{background:var(--green);}
+.mov-tag{display:inline-block;font-size:.66rem;font-weight:700;color:var(--green);background:var(--green-bg);padding:2px 7px;border-radius:999px;margin-left:6px;vertical-align:1px;}
 
 .categoria-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;}
 .categoria-item{
@@ -380,6 +383,11 @@ h1.page-title{font-size:1.5rem;margin:4px 0 16px;font-weight:800;}
     </div>
 
     <div class="info-card">
+      <div class="info-titulo">↩️ Ingresos "Solo a esta semana"</div>
+      <div class="info-texto">Al meter un ingreso en Corriente puedes elegir a dónde va. <strong>Al total del ciclo</strong> (lo normal): se suma al Disponible y se reparte entre las 4 partes. <strong>Solo a esta semana</strong>: úsalo cuando te devuelven algo que gastaste esta semana (un préstamo, un bizum, una devolución). Funciona justo al revés que un gasto de esta semana, así que la barra vuelve a quedar como si ese gasto no hubiera existido. Esos ingresos llevan la etiqueta "Esta semana" en Movimientos.</div>
+    </div>
+
+    <div class="info-card">
       <div class="info-titulo">🕐 Si la nómina y un gasto caen el mismo día</div>
       <div class="info-texto">Si registras un gasto el mismo día que tu nómina, solo cuenta para el ciclo nuevo si lo metiste DESPUÉS de confirmar la nómina (se compara la hora exacta en la que guardaste cada cosa). Lo que metiste antes se queda contabilizado en el ciclo anterior.</div>
     </div>
@@ -436,6 +444,15 @@ h1.page-title{font-size:1.5rem;margin:4px 0 16px;font-weight:800;}
     <div class="form-group">
       <label>Categoría</label>
       <div class="categoria-grid" id="categoriaGrid"></div>
+    </div>
+
+    <div class="form-group hidden" id="grupoDestino">
+      <label>¿A dónde va este dinero?</label>
+      <div class="segmented destino">
+        <button type="button" id="destino-total" onclick="setDestino('total')">Al total del ciclo</button>
+        <button type="button" id="destino-semana" onclick="setDestino('semana')">Solo a esta semana</button>
+      </div>
+      <div class="form-hint" id="destinoHint"></div>
     </div>
 
     <div class="form-group" id="grupoTipo">
@@ -730,14 +747,20 @@ function obtenerPresupuestoSemanal(){
   // Los gastos puntuales normales rellenan la barra de esta semana. Los fijos ya estaban
   // restados del disponible desde el inicio del ciclo, y los de categoría "gasolina" (como
   // las transferencias) no cuentan aquí: su efecto ya está dentro del disponible de arriba.
+  // Los ingresos marcados "Solo a esta semana" (p. ej. te devuelven un préstamo) hacen
+  // justo lo contrario que un gasto de esta semana: descuentan de lo gastado, así que
+  // ese dinero vuelve entero a esta semana en vez de repartirse entre las 4.
   let gastado = 0;
   state.movimientos.forEach(m => {
     if(m.cuenta !== 'corriente') return;
     if(m.tipo !== 'puntual') return;
-    if(m.importe >= 0) return;
-    if(m.categoria === 'gasolina') return;
     if(m.fecha < inicioSemanaISO || m.fecha > hoyISO) return;
     if(!perteneceAlCicloDeNomina(m, ultimaNomina)) return;
+    if(m.importe > 0){
+      if(m.destino === 'semana') gastado -= m.importe;
+      return;
+    }
+    if(m.categoria === 'gasolina') return;
     gastado += Math.abs(m.importe);
   });
 
@@ -1130,7 +1153,7 @@ function renderListaMovimientos(){
       <div class="ico-circle">${iconoCategoria(m.categoria)}</div>
       <div class="mov-info">
         <div class="mov-concepto">${escapeHtml(m.concepto)}</div>
-        <div class="mov-fecha">${formatFecha(m.fecha)}</div>
+        <div class="mov-fecha">${formatFecha(m.fecha)}${m.destino === 'semana' ? '<span class="mov-tag">↩ Esta semana</span>' : ''}</div>
       </div>
       <div class="mov-importe ${m.importe >= 0 ? 'pos' : 'neg'}">${m.importe >= 0 ? '+' : ''}${formatCurrency(m.importe)}</div>
     </li>
@@ -1202,6 +1225,36 @@ let editingId = null;
 let sheetSign = 1;
 let selectedCategoria = 'otros';
 let selectedTipo = 'puntual';
+let selectedDestino = 'total'; // 'total' | 'semana' (solo ingresos de Corriente)
+
+function setDestino(d){
+  selectedDestino = d;
+  document.getElementById('destino-total').classList.toggle('active', d === 'total');
+  document.getElementById('destino-semana').classList.toggle('active', d === 'semana');
+  document.getElementById('destinoHint').textContent = d === 'semana'
+    ? 'Se suma entero a lo que puedes gastar esta semana, como si el gasto que lo compensa no hubiera ocurrido.'
+    : 'Se suma al disponible del ciclo y se reparte entre las 4 semanas.';
+}
+
+function cuentaDelSheet(){
+  if(sheetMode === 'editar-movimiento'){
+    const mov = state.movimientos.find(m => m.id === editingId);
+    return mov ? mov.cuenta : currentAccount;
+  }
+  return currentAccount;
+}
+
+function actualizarGrupoDestino(){
+  // Solo tiene sentido para ingresos puntuales de Corriente que no sean nómina
+  // (la nómina abre un ciclo nuevo) ni transferencias.
+  let visible = sheetSign > 0 && cuentaDelSheet() === 'corriente' && selectedCategoria !== 'nomina' && sheetMode !== 'editar-fijo';
+  if(sheetMode === 'editar-movimiento'){
+    const mov = state.movimientos.find(m => m.id === editingId);
+    if(!mov || mov.tipo !== 'puntual') visible = false;
+  }
+  document.getElementById('grupoDestino').classList.toggle('hidden', !visible);
+  setDestino(visible ? selectedDestino : 'total');
+}
 
 function renderCategoriaGrid(){
   const grid = document.getElementById('categoriaGrid');
@@ -1211,7 +1264,7 @@ function renderCategoriaGrid(){
     </button>
   `).join('');
 }
-function setCategoria(id){ selectedCategoria = id; renderCategoriaGrid(); }
+function setCategoria(id){ selectedCategoria = id; renderCategoriaGrid(); actualizarGrupoDestino(); }
 
 function setSigno(s){
   sheetSign = s;
@@ -1234,6 +1287,7 @@ function actualizarUISheetSegunModo(){
   const permiteFijo = esNuevo && sheetSign < 0;
   document.getElementById('grupoTipo').classList.toggle('hidden', !permiteFijo);
   document.getElementById('btnEliminarMov').classList.toggle('hidden', esNuevo);
+  actualizarGrupoDestino();
 
   if(sheetMode === 'editar-fijo'){
     document.getElementById('grupoFecha').classList.add('hidden');
@@ -1255,6 +1309,7 @@ function abrirSheetNuevo(signo){
   editingId = null;
   selectedCategoria = 'otros';
   selectedTipo = 'puntual';
+  selectedDestino = 'total';
   document.getElementById('sheetTitulo').textContent = signo > 0 ? 'Nuevo ingreso' : 'Nuevo gasto';
   document.getElementById('inputImporte').value = '';
   document.getElementById('inputConcepto').value = '';
@@ -1273,6 +1328,7 @@ function abrirSheetEditarMovimiento(id){
   editingId = id;
   selectedCategoria = mov.categoria === 'transferencia' ? 'otros' : mov.categoria;
   selectedTipo = 'puntual';
+  selectedDestino = mov.destino === 'semana' ? 'semana' : 'total';
   document.getElementById('sheetTitulo').textContent = mov.tipo === 'transferencia' ? 'Transferencia' : 'Editar movimiento';
   document.getElementById('inputImporte').value = Math.abs(mov.importe).toFixed(2).replace('.', ',');
   document.getElementById('inputConcepto').value = mov.concepto;
@@ -1307,6 +1363,8 @@ function guardarMovimiento(e){
   const signed = sheetSign * amount;
   const concepto = document.getElementById('inputConcepto').value.trim() || (sheetSign > 0 ? 'Ingreso' : 'Gasto');
   const categoria = selectedCategoria;
+  const destinoVisible = !document.getElementById('grupoDestino').classList.contains('hidden');
+  const destino = destinoVisible && selectedDestino === 'semana' ? 'semana' : 'total';
 
   if(sheetMode === 'editar-movimiento'){
     const mov = state.movimientos.find(m => m.id === editingId);
@@ -1315,6 +1373,7 @@ function guardarMovimiento(e){
     mov.concepto = concepto;
     mov.categoria = categoria;
     mov.fecha = document.getElementById('inputFecha').value || mov.fecha;
+    if(destino === 'semana') mov.destino = 'semana'; else delete mov.destino;
     state.accounts[mov.cuenta].saldo += mov.importe;
   } else if(sheetMode === 'editar-fijo'){
     const f = state.fijos.find(x => x.id === editingId);
@@ -1324,10 +1383,12 @@ function guardarMovimiento(e){
     f.dia = Math.min(31, Math.max(1, parseInt(document.getElementById('inputDia').value, 10) || 1));
   } else if(selectedTipo === 'puntual'){
     const fecha = document.getElementById('inputFecha').value || todayISO();
-    state.movimientos.push({
+    const nuevoMov = {
       id: uid(), cuenta: currentAccount, importe: signed, concepto, categoria,
       fecha, tipo: 'puntual', fijoId: null, createdAt: Date.now()
-    });
+    };
+    if(destino === 'semana') nuevoMov.destino = 'semana';
+    state.movimientos.push(nuevoMov);
     state.accounts[currentAccount].saldo += signed;
   } else {
     const dia = Math.min(31, Math.max(1, parseInt(document.getElementById('inputDia').value, 10) || 1));

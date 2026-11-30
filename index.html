@@ -97,6 +97,7 @@ h1.page-title{font-size:1.5rem;margin:4px 0 16px;font-weight:800;}
 .barra-semanal-fill{height:100%;width:0%;border-radius:999px;background:#ffffff;transition:width .3s ease;}
 .barra-semanal-fill.over{background:#ffd43b;}
 .barra-semanal-texto{font-size:.72rem;opacity:.85;margin-top:6px;}
+.barra-semanal-arrastre{font-size:.72rem;font-weight:600;margin-top:6px;display:inline-block;background:rgba(255,212,59,.3);padding:4px 9px;border-radius:999px;}
 .indicador-semanas{display:flex;gap:6px;margin-top:10px;}
 .punto-semana{flex:1;height:4px;border-radius:999px;background:rgba(255,255,255,.22);transition:background .25s ease;}
 .punto-semana.activa{background:#ffffff;}
@@ -291,6 +292,7 @@ h1.page-title{font-size:1.5rem;margin:4px 0 16px;font-weight:800;}
       <div class="barra-semanal">
         <div class="barra-semanal-track"><div class="barra-semanal-fill" id="barra-semanal-fill"></div></div>
         <div class="barra-semanal-texto" id="barra-semanal-texto"></div>
+        <div class="barra-semanal-arrastre hidden" id="barra-semanal-arrastre"></div>
         <div class="indicador-semanas" id="indicador-semanas">
           <div class="punto-semana"></div>
           <div class="punto-semana"></div>
@@ -379,7 +381,7 @@ h1.page-title{font-size:1.5rem;margin:4px 0 16px;font-weight:800;}
 
     <div class="info-card">
       <div class="info-titulo">📊 La barra "Puedes gastar..."</div>
-      <div class="info-texto">El ciclo se reparte en 4 partes iguales (no tienen por qué ser 7 días exactos). El presupuesto de cada parte es Disponible ÷ 4, recalculado en el momento. <strong>Sí cuenta</strong> como gasto de esta parte: cualquier gasto puntual normal de Corriente. <strong>No cuenta aquí</strong> (pero ya ha reducido el Disponible, repartiéndose entre las 4 partes): los gastos fijos ya confirmados, las transferencias a Ahorro y los gastos de categoría "⛽ Gasolina".</div>
+      <div class="info-texto">El ciclo se reparte en 4 partes iguales (no tienen por qué ser 7 días exactos). Al empezar, cada parte recibe una cuarta parte del dinero. <strong>Si una semana gastas menos</strong>, lo que sobra se reparte entre las semanas que quedan. <strong>Si una semana te pasas</strong>, el exceso no se reparte: se resta entero de la semana siguiente (verás un aviso amarillo en la tarjeta). Si lo recuperas esa misma semana con un ingreso "Solo a esta semana", todo vuelve a como estaba. Un ingreso "al total" se reparte entre la semana actual y las que quedan. <strong>Sí cuenta</strong> como gasto de esta parte: cualquier gasto puntual normal de Corriente. <strong>No cuenta aquí</strong> (pero sí reduce el Disponible, repartiéndose entre la semana actual y las que quedan): los gastos fijos ya confirmados, las transferencias a Ahorro y los gastos de categoría "⛽ Gasolina".</div>
     </div>
 
     <div class="info-card">
@@ -727,44 +729,64 @@ function obtenerSemanasCiclo(){
 }
 
 function obtenerPresupuestoSemanal(){
-  // Simple: el disponible de Corriente se reparte en 4 partes iguales, siempre en vivo
-  // (no se arrastra nada de una semana a otra: cada vez se recalcula sobre el disponible
-  // de ese momento, así que si gastas de menos, el disponible queda más alto y la
-  // siguiente parte ya sale más grande de forma natural).
+  // Se reconstruye el ciclo semana a semana:
+  //  · "Gasto semanal" (s): gastos puntuales normales de Corriente, menos los ingresos
+  //    marcados "Solo a esta semana" (que funcionan justo al revés que un gasto).
+  //  · "Resto de movimientos" (n): ingresos al total, gasolina, transferencias, nómina...
+  //    Esos se reparten entre la semana en la que ocurren y las que quedan.
+  //  · Lo que sobra de una semana se reparte entre las semanas que quedan.
+  //  · Lo que te PASAS de una semana NO se reparte: se resta entero de la semana
+  //    siguiente. Si lo recuperas esa misma semana (con un ingreso "Solo a esta
+  //    semana"), el exceso desaparece y todo vuelve a como estaba.
   const semanas = obtenerSemanasCiclo();
+  const numSemanas = semanas.length;
   const hoy = todayDateObj();
   let idx = semanas.findIndex(s => hoy >= s.inicio && hoy <= s.fin);
-  if(idx === -1) idx = semanas.length - 1;
+  if(idx === -1) idx = numSemanas - 1;
   const finSemana = semanas[idx].fin;
-  const inicioSemanaISO = formatDateISO(semanas[idx].inicio);
   const hoyISO = todayISO();
+  const inicioCicloISO = formatDateISO(semanas[0].inicio);
+  const finesISO = semanas.map(s => formatDateISO(s.fin));
 
   const pendCorr = gastosFijosPendientesCiclo('corriente');
   const disponible = state.accounts.corriente.saldo - pendCorr.total;
-  const presupuesto = disponible / 4;
   const ultimaNomina = obtenerUltimaNomina();
 
-  // Los gastos puntuales normales rellenan la barra de esta semana. Los fijos ya estaban
-  // restados del disponible desde el inicio del ciclo, y los de categoría "gasolina" (como
-  // las transferencias) no cuentan aquí: su efecto ya está dentro del disponible de arriba.
-  // Los ingresos marcados "Solo a esta semana" (p. ej. te devuelven un préstamo) hacen
-  // justo lo contrario que un gasto de esta semana: descuentan de lo gastado, así que
-  // ese dinero vuelve entero a esta semana en vez de repartirse entre las 4.
-  let gastado = 0;
+  const s = new Array(numSemanas).fill(0);
+  const n = new Array(numSemanas).fill(0);
+  let efectoEnDisponible = 0;
   state.movimientos.forEach(m => {
     if(m.cuenta !== 'corriente') return;
-    if(m.tipo !== 'puntual') return;
-    if(m.fecha < inicioSemanaISO || m.fecha > hoyISO) return;
+    if(m.fecha < inicioCicloISO) return;
     if(!perteneceAlCicloDeNomina(m, ultimaNomina)) return;
-    if(m.importe > 0){
-      if(m.destino === 'semana') gastado -= m.importe;
-      return;
+    let k = finesISO.findIndex(f => m.fecha <= f);
+    if(k === -1 || k > idx) k = idx; // fechas futuras: cuentan desde ya
+    // Un gasto fijo confirmado no mueve el disponible (ya estaba restado como pendiente).
+    const efecto = (m.tipo === 'fijo' && m.importe < 0) ? 0 : m.importe;
+    efectoEnDisponible += efecto;
+    const futuro = m.fecha > hoyISO;
+    if(!futuro && m.tipo === 'puntual' && m.importe < 0 && m.categoria !== 'gasolina'){
+      s[k] += -m.importe;
+    } else if(!futuro && m.tipo === 'puntual' && m.importe > 0 && m.destino === 'semana'){
+      s[k] -= m.importe;
+    } else {
+      n[k] += efecto;
     }
-    if(m.categoria === 'gasolina') return;
-    gastado += Math.abs(m.importe);
   });
 
-  return { presupuesto, gastado, restante: presupuesto - gastado, finSemana, semanaIndex: idx };
+  // Bolsa al empezar el ciclo, antes de cualquier movimiento suyo.
+  let bolsa = disponible - efectoEnDisponible;
+  let arrastre = 0, presupuesto = 0;
+  for(let k = 0; k <= idx; k++){
+    const restantes = numSemanas - k;
+    presupuesto = (bolsa + n[k] + arrastre) / restantes - arrastre;
+    if(k === idx) break;
+    bolsa = bolsa + n[k] - s[k];
+    arrastre = Math.max(0, s[k] - presupuesto);
+  }
+  const gastado = s[idx];
+
+  return { presupuesto, gastado, restante: presupuesto - gastado, finSemana, semanaIndex: idx, arrastre };
 }
 
 /* ============================================================
@@ -912,7 +934,7 @@ function renderNav(){
 }
 
 function renderBarraSemanal(){
-  const {presupuesto, gastado, restante, finSemana, semanaIndex} = obtenerPresupuestoSemanal();
+  const {presupuesto, gastado, restante, finSemana, semanaIndex, arrastre} = obtenerPresupuestoSemanal();
   const pct = presupuesto > 0 ? Math.min(100, Math.max(0, (gastado / presupuesto) * 100)) : 100;
   const fill = document.getElementById('barra-semanal-fill');
   fill.style.width = pct + '%';
@@ -923,6 +945,9 @@ function renderBarraSemanal(){
     ? `Puedes gastar ${formatCurrency(restante)} más hasta el ${fechaTxt}`
     : `Te has pasado ${formatCurrency(Math.abs(restante))} del margen hasta el ${fechaTxt}`;
   document.getElementById('barra-semanal-texto').textContent = texto;
+  const arrastreEl = document.getElementById('barra-semanal-arrastre');
+  arrastreEl.classList.toggle('hidden', !(arrastre > 0.005));
+  arrastreEl.textContent = `⚠️ −${formatCurrency(arrastre)} por pasarte la semana anterior`;
 
   document.querySelectorAll('#indicador-semanas .punto-semana').forEach((el, i) => {
     el.classList.toggle('activa', i === semanaIndex);
@@ -1233,7 +1258,7 @@ function setDestino(d){
   document.getElementById('destino-semana').classList.toggle('active', d === 'semana');
   document.getElementById('destinoHint').textContent = d === 'semana'
     ? 'Se suma entero a lo que puedes gastar esta semana, como si el gasto que lo compensa no hubiera ocurrido.'
-    : 'Se suma al disponible del ciclo y se reparte entre las 4 semanas.';
+    : 'Se suma al disponible del ciclo y se reparte entre esta semana y las que quedan.';
 }
 
 function cuentaDelSheet(){
